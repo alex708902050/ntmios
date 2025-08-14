@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NTM · 生词判断器（iOS 上传修复版）</title>
+
+<!-- 延迟加载 XLSX，避免主线程阻塞 -->
+<script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+<style>
+:root{
+  --bg:#fbfdff;
+  --card:#ffffff;
+  --muted:#6b7280;
+  --text:#111827;
+  --border:#e5e7eb;
+  --accent:#111827;
+  --green:#d9f7d9;
+  --pink:#ffdede;
+  --press:inset 0 2px 0 rgba(0,0,0,.06), inset 0 -2px 0 rgba(0,0,0,.04);
+  --shadow:0 10px 30px rgba(17,24,39,.08);
+  --chip:#f4f5f7;
+  --chipTxt:#374151;
+  --yellow:#fff29b;
+  --meaningBg:#ffeef1;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;
+  font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  color:var(--text);
+  background:linear-gradient(180deg,#fbfdff 0%, #f2f6ff 100%);
+  -webkit-font-smoothing:antialiased;
+}
+.container{max-width:1080px;margin:0 auto;padding:20px 16px}
+.header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+h1{margin:0;font-size:28px;letter-spacing:.3px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chip{background:#fff;border:1px solid var(--border);color:var(--text);padding:8px 12px;border-radius:9999px;font-size:13px}
+.select{appearance:none;padding:8px 12px;border-radius:12px;border:1px solid var(--border);background:#fff;font-size:13px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:22px;padding:18px;box-shadow:var(--shadow)}
+.label{font-size:12px;color:var(--muted);margin-bottom:6px}
+#word{font-size:28px;font-weight:800}
+#pos{color:var(--muted);font-size:14px;display:inline-flex;align-items:center;gap:8px}
+.meaning-chip{display:inline-flex;align-items:center;padding:2px 10px;border-radius:9999px;background:var(--meaningBg);font-size:14px;color:#111827;min-height:24px}
+.meaning-chip.hidden{visibility:hidden}
+#example{margin-top:8px;color:#111}
+mark{background:var(--yellow);padding:0 3px;border-radius:4px}
+.btn{cursor:pointer;border:1px solid var(--border);border-radius:16px;padding:12px 16px;background:#fff;font-weight:600;transition:.15s;box-shadow:0 2px 0 rgba(0,0,0,.03);font-size:13px}
+.btn:active{box-shadow:var(--press);transform:translateY(1px)}
+.btn.primary{background:#111827;color:#fff;border-color:#111827}
+.btn.ghost{background:#fff}
+.btn.round{border-radius:9999px}
+.btn.sm{padding:8px 12px;border-radius:12px;font-weight:500}
+.option{width:100%;text-align:left}
+.option.know.selected{background:var(--green)}
+.option.unsure.selected{background:#fff}
+.option.dontknow.selected{background:var(--pink)}
+.option:hover{filter:brightness(0.98)}
+.options{display:grid;grid-template-columns:1fr;gap:10px;margin-top:12px}
+@media(min-width:680px){.options{grid-template-columns:repeat(3,1fr)}}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace}
+.small{font-size:12px;color:var(--muted)}
+.progress-wrap{margin-top:10px}
+.progress-bar{height:10px;background:#eef2f7;border:1px solid var(--border);border-radius:9999px;overflow:hidden}
+.progress-bar > div{height:100%;width:0;background:linear-gradient(90deg,#cfd4dc,#aeb6c3 60%,#8f98a7 100%);transition:width .2s}
+.progress-text{text-align:right;color:var(--muted);font-size:12px;margin-top:4px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.tab{padding:8px 12px;border:1px solid var(--border);border-radius:9999px;background:#fff;cursor:pointer;font-size:13px}
+.tab.active{background:#111827;border-color:#111827;color:#fff}
+.list{margin-top:10px;max-height:360px;overflow:auto;border:1px solid var(--border);border-radius:16px;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+colgroup col.col-word{width:18%}
+colgroup col.col-pos{width:12%}
+colgroup col.col-meaning{width:auto}
+colgroup col.col-topic{width:14%}
+colgroup col.col-level{width:12%}
+th,td{padding:10px;border-bottom:1px solid var(--border);text-align:left;font-size:13px;vertical-align:middle}
+th{background:#f8fafc;color:var(--muted);font-weight:600;position:sticky;top:0}
+td:not(.col-meaning){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.col-meaning{word-break:break-word;white-space:normal}
+.rowlink{cursor:pointer;color:#111}
+.footer{margin-top:16px}
+.hidden{display:none}
+@media(max-width:640px){
+  .container{padding:12px}
+  h1{font-size:24px}
+  #word{font-size:24px}
+  .btn{padding:12px 14px}
+  .tab{padding:8px 10px}
+  .list{max-height:52vh}
+}
+body::before{
+  content:"";
+  position:fixed;inset:0;pointer-events:none;opacity:.35;
+  background-image:url('data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22520%22 height=%22220%22 viewBox=%220 0 520 220%22%3E%3Cdefs%3E%3Cstyle%3E.t%7Bfont:700 22px -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,%22PingFang SC%22,%22Noto Sans SC%22,%22Microsoft YaHei%22,sans-serif; fill:%23111827; fill-opacity:.06%7D%3C/style%3E%3C/defs%3E%3Cg transform=%22rotate(-20 260 110)%22%3E%3Ctext x=%2240%22 y=%2280%22 class=%22t%22%3EALEXANDRA WINS%3C/text%3E%3Ctext x=%22240%22 y=%22160%22 class=%22t%22%3EALEXANDRA WINS%3C/text%3E%3C/g%3E%3C/svg%3E');
+  background-repeat:repeat;background-size:520px 220px;
+}
+@supports(padding: max(0px)) {
+  .container{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>NTM</h1>
+    <div class="row">
+      <div class="chip" id="statTotal">总词数：0</div>
+      <div class="chip" id="statPicked">已选择：0</div>
+      <div class="chip" id="statKnow">知道：0</div>
+      <div class="chip" id="statUnsure">不确定：0</div>
+      <div class="chip" id="statDont">不知道：0</div>
+      <select id="topicFilter" class="select">
+        <option value="__ALL__">全部题材</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card" id="judgeCard">
+    <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px">
+      <div>
+        <div class="label">信息</div>
+        <div id="pos">
+          <span id="posText">词性</span>
+          <span id="meaningChip" class="meaning-chip hidden"></span>
+        </div>
+        <div id="word">（请先导入 Excel）</div>
+      </div>
+      <button id="nextBtn" class="btn primary round">下一题（Enter）</button>
+    </div>
+    <div id="example" class="small">例句将显示在这里，生词会<b>加粗</b>并且<mark>高亮</mark>。</div>
+    <div class="options" id="options">
+      <button class="btn option know"    data-value="知道">知道</button>
+      <button class="btn option unsure"  data-value="不确定">不确定</button>
+      <button class="btn option dontknow"data-value="不知道">不知道</button>
+    </div>
+
+    <div class="progress-wrap">
+      <div class="progress-bar"><div id="progressInner"></div></div>
+      <div id="progressText" class="progress-text">进度：0 / 0（0%）</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="tabs">
+      <div class="tab active" data-tab="all">全部</div>
+      <div class="tab" data-tab="知道">知道</div>
+      <div class="tab" data-tab="不确定">不确定</div>
+      <div class="tab" data-tab="不知道">不知道</div>
+      <div class="tab" data-tab="topic">分题材</div>
+    </div>
+    <div id="listWrap" class="list">
+      <table>
+        <colgroup>
+          <col class="col-word">
+          <col class="col-pos">
+          <col class="col-meaning">
+          <col class="col-topic">
+          <col class="col-level">
+        </colgroup>
+        <thead><tr><th>单词</th><th>词性</th><th>中文</th><th>题材</th><th>熟悉程度</th></tr></thead>
+        <tbody id="listBody"></tbody>
+      </table>
+    </div>
+    <div class="small">提示：点击表格里的某个单词可直接回到上方判断界面并修改。</div>
+  </div>
+
+  <div class="card footer">
+    <div class="row">
+      <label class="btn ghost" for="excelInput">导入 Excel（.xlsx / .xls）</label>
+      <!-- 放宽文件类型 + 兼容 MIME -->
+      <input id="excelInput" type="file"
+        accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        class="hidden">
+      <button class="btn ghost" id="exportAll">导出 · 全部</button>
+      <button class="btn ghost" id="exportKnow">导出 · 知道</button>
+      <button class="btn ghost" id="exportUnsure">导出 · 不确定</button>
+      <button class="btn ghost" id="exportDont">导出 · 不知道</button>
+      <button class="btn ghost" id="exportProgress">导出进度（JSON）</button>
+      <button class="btn ghost" id="importProgress">导入进度（JSON）</button>
+      <button class="btn ghost" id="clearEmpty">移除无中文释义</button>
+      <button class="btn ghost" id="reset" style="border-color:#fecaca;color:#b91c1c;background:#fff">清空本机进度</button>
+    </div>
+    <div class="small" id="meta">未加载 · “移除无中文释义”用于清理导入时解析失败或缺少中文列的条目，完全可选。</div>
+  </div>
+</div>
+
+<script>
+/* ===== 性能优化要点（功能不变、显示不缩略） =====
+1) 延迟加载 XLSX（defer），缩短首屏阻塞；
+2) 批处理渲染：用 scheduleRender 合并多次 renderList/buildTopics/setCounts；
+3) 表格渲染：一次性拼接 HTML 字符串 + 单次 innerHTML，减少数百次 DOM 插入；
+4) 事件委托：listBody 统一监听，避免为每行绑定点击；
+5) 排序优化：Intl.Collator 复用；
+6) localStorage 写入节流：避免频繁 JSON.stringify 导致卡顿；
+7) 导入合并时使用 requestIdleCallback/RAF 分段处理，避免长任务卡顿。
+*/
+
+const LS_DATA = 'ntm:data';
+const LS_DECISIONS = 'ntm:decisions';
+const LS_QUEUE = 'ntm:queue';
+let data = [];
+let decisions = {};
+let queue = { order: [], idx: 0, topic: '__ALL__' };
+let curWord = null;
+
+// 复用选择器
+const $ = sel => document.querySelector(sel);
+const $$ = sel => Array.from(document.querySelectorAll(sel));
+
+// 工具
+const norm = s => (s||'').toString().trim();
+const same = (a,b) => norm(a).toLowerCase() === norm(b).toLowerCase();
+const collator = new Intl.Collator('zh-Hans-CN', { sensitivity: 'base', numeric: true });
+
+// 首屏从 localStorage 恢复
+try{ const s=localStorage.getItem(LS_DATA); if(s) data = JSON.parse(s) || []; }catch{}
+try{ const s=localStorage.getItem(LS_DECISIONS); if(s) decisions = JSON.parse(s) || {}; }catch{}
+try{ const s=localStorage.getItem(LS_QUEUE); if(s) queue = JSON.parse(s) || queue; }catch{}
+
+// ===== 渲染批处理 =====
+let renderQueued = false;
+function scheduleRender(){
+  if(renderQueued) return;
+  renderQueued = true;
+  Promise.resolve().then(()=>{
+    renderQueued = false;
+    setCounts();
+    buildTopics();
+    renderList();
+  });
+}
+
+// ===== 计数与进度 =====
+function setCounts(){
+  const topic = $('#topicFilter').value;
+  const scope = data.filter(d => topic==='__ALL__' ? true : norm(d.topic)===topic);
+  const picked = scope.filter(d => decisions[d.word]);
+  const k = picked.filter(d => decisions[d.word].level==='知道').length;
+  const u = picked.filter(d => decisions[d.word].level==='不确定').length;
+  const dnt = picked.filter(d => decisions[d.word].level==='不知道').length;
+  $('#statTotal').textContent = '总词数：' + scope.length;
+  $('#statPicked').textContent = '已选择：' + picked.length;
+  $('#statKnow').textContent = '知道：' + k;
+  $('#statUnsure').textContent = '不确定：' + u;
+  $('#statDont').textContent = '不知道：' + dnt;
+
+  const pct = scope.length ? Math.round(picked.length/scope.length*100) : 0;
+  $('#progressInner').style.width = pct + '%';
+  $('#progressText').textContent = `进度：${picked.length} / ${scope.length}（${pct}%）`;
+}
+
+// ===== 题材下拉 =====
+function buildTopics(){
+  const sel = $('#topicFilter');
+  const topics = Array.from(new Set(data.map(d => norm(d.topic)).filter(Boolean))).sort(collator.compare);
+  const cur = sel.value || '__ALL__';
+  const opts = ['<option value="__ALL__">全部题材</option>'].concat(
+    topics.map(t=>`<option${t===cur?' selected':''}>${t}</option>`)
+  ).join('');
+  if(sel._lastHTML !== opts){
+    sel.innerHTML = opts;
+    sel._lastHTML = opts;
+  }
+}
+
+// ===== 例句高亮 =====
+function highlightExample(example, word){
+  if(!example) return '（无例句）';
+  const esc = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp('(' + esc + ')','gi');
+  return example.replace(re, '<b><mark>$1</mark></b>');
+}
+
+// ===== 渲染当前词条 =====
+function renderWord(targetWord){
+  $$('.option').forEach(btn=>btn.classList.remove('selected'));
+  const topic = $('#topicFilter').value;
+  let pool = data.filter(d => topic==='__ALL__' ? true : norm(d.topic)===topic);
+  if(!pool.length){
+    $('#posText').textContent = '词性';
+    $('#word').textContent = '（当前题材下没有词条）';
+    $('#example').innerHTML = '';
+    $('#meaningChip').classList.add('hidden');
+    $('#meaningChip').textContent = '';
+    setCounts();
+    return;
+  }
+  let item = targetWord ? pool.find(d=>same(d.word,targetWord)) : null;
+  if(!item){
+    const next = peekQueue();
+    item = next ? next : pool[0];
+  }
+  curWord = item.word;
+
+  $('#posText').textContent = item.pos || '词性';
+  $('#word').textContent = item.word;
+  $('#example').innerHTML = '例句：' + highlightExample(item.example || '', item.word);
+
+  const last = decisions[item.word];
+  const chip = $('#meaningChip');
+  if(last){
+    chip.textContent = item.meaning || '';
+    chip.classList.remove('hidden');
+  }else{
+    chip.textContent = item.meaning ? ' ' : '';
+    chip.classList.add('hidden');
+  }
+
+  setCounts();
+  renderList();
+}
+
+// ===== 出题队列 =====
+function peekQueue(){
+  const topic = $('#topicFilter').value;
+  if(queue.topic !== topic){
+    queue.topic = topic;
+    queue.order = buildOrder(topic);
+    queue.idx = 0;
+    saveQueue();
+  }
+  if(!queue.order.length) queue.order = buildOrder(topic);
+  if(!queue.order.length) return null;
+  if(queue.idx >= queue.order.length) queue.idx = 0;
+  const word = queue.order[queue.idx];
+  const item = data.find(d=>same(d.word,word));
+  return item || null;
+}
+function nextWord(){
+  const topic = $('#topicFilter').value;
+  if(queue.topic !== topic){
+    queue.topic = topic;
+    queue.order = buildOrder(topic);
+    queue.idx = 0;
+  }else{
+    queue.idx = Math.min(queue.idx + 1, Math.max(queue.order.length - 1, 0));
+  }
+  saveQueue();
+  renderWord();
+}
+function buildOrder(topic){
+  const pool = data.filter(d => topic==='__ALL__' ? true : norm(d.topic)===topic);
+  const undecided = pool.filter(d => !decisions[d.word]).map(d=>d.word).sort(collator.compare);
+  const decided   = pool.filter(d =>  decisions[d.word]).map(d=>d.word).sort(collator.compare);
+  return undecided.concat(decided);
+}
+
+// ===== localStorage 写入节流 =====
+let saveTimer = null;
+function saveAll(){
+  if(saveTimer) return;
+  saveTimer = setTimeout(()=>{
+    saveTimer = null;
+    try{
+      localStorage.setItem(LS_DATA, JSON.stringify(data));
+      localStorage.setItem(LS_DECISIONS, JSON.stringify(decisions));
+    }catch{}
+    scheduleRender();
+  }, 0);
+}
+function saveQueue(){
+  try{ localStorage.setItem(LS_QUEUE, JSON.stringify(queue)); }catch{}
+}
+
+// ===== 判定按钮 =====
+function decide(level){
+  if(!curWord) return;
+  decisions[curWord] = { level, ts: Date.now() };
+  saveAll();
+
+  const item = data.find(d=>same(d.word,curWord));
+  const chip = $('#meaningChip');
+  chip.textContent = (item?.meaning || '');
+  chip.classList.remove('hidden');
+
+  $$('.option').forEach(btn=>btn.classList.remove('selected'));
+  const btn = document.querySelector(`.option[data-value="${level}"]`);
+  if(btn) btn.classList.add('selected');
+}
+
+// 绑定一次性事件（选项/下一题）
+$$('.option').forEach(btn => {
+  btn.addEventListener('click', () => decide(btn.dataset.value), { passive: true });
+});
+$('#nextBtn').addEventListener('click', nextWord);
+document.addEventListener('keydown', (e)=>{
+  if(e.key === 'Enter'){
+    e.preventDefault(); nextWord();
+  }
+});
+$('#topicFilter').addEventListener('change', ()=>{
+  queue.topic = $('#topicFilter').value;
+  queue.order = buildOrder(queue.topic);
+  queue.idx = 0;
+  saveQueue();
+  renderWord();
+}, { passive: true });
+
+// ===== 列表 Tab =====
+let activeTab = 'all';
+$$('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    $$('.tab').forEach(t=>t.classList.remove('active'));
+    tab.classList.add('active');
+    activeTab = tab.dataset.tab;
+    renderList();
+  }, { passive: true });
+});
+
+// ===== 高性能渲染列表：拼接字符串 + 单次 innerHTML =====
+function renderList(){
+  const tb = $('#listBody');
+  if(!tb) return;
+  const topic = $('#topicFilter').value;
+  let rows = data.filter(d => topic==='__ALL__' ? true : norm(d.topic)===topic);
+
+  if(activeTab !== 'all' && activeTab !== 'topic'){
+    rows = rows.filter(d => (decisions[d.word]?.level||'') === activeTab);
+  }
+
+  let html = '';
+  if(activeTab === 'topic'){
+    const groups = {};
+    for(const r of rows){
+      const key = norm(r.topic) || '(未标注题材)';
+      (groups[key] ||= []).push(r);
+    }
+    const topics = Object.keys(groups).sort(collator.compare);
+    for(const t of topics){
+      html += `<tr><td colspan="5" style="background:#f9fafb;color:#374151;font-weight:700">${t}</td></tr>`;
+      const list = groups[t];
+      for(let i=0;i<list.length;i++){
+        const r = list[i];
+        const level = decisions[r.word]?.level || '';
+        html += `<tr>
+          <td class="rowlink" data-word="${escapeHtml(r.word)}">${escapeHtml(r.word)}</td>
+          <td>${escapeHtml(r.pos||'')}</td>
+          <td class="col-meaning">${escapeHtml(r.meaning||'')}</td>
+          <td>${escapeHtml(r.topic||'')}</td>
+          <td>${escapeHtml(level)}</td>
+        </tr>`;
+      }
+    }
+  }else{
+    rows.sort((a,b)=> collator.compare(a.word||'', b.word||''));
+    for(let i=0;i<rows.length;i++){
+      const r = rows[i];
+      const level = decisions[r.word]?.level || '';
+      html += `<tr>
+        <td class="rowlink" data-word="${escapeHtml(r.word)}">${escapeHtml(r.word)}</td>
+        <td>${escapeHtml(r.pos||'')}</td>
+        <td class="col-meaning">${escapeHtml(r.meaning||'')}</td>
+        <td>${escapeHtml(r.topic||'')}</td>
+        <td>${escapeHtml(level)}</td>
+      </tr>`;
+    }
+  }
+  tb.innerHTML = html;
+
+  $('#meta').textContent = `当前视图共有 ${rows.length} 条；其中已选择 ${rows.filter(r => decisions[r.word]).length} 条。 “移除无中文释义”用于清理导入时缺失中文释义的条目（可选）。`;
+}
+
+// 安全转义
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+// 统一事件委托：减少为每行绑定的监听器
+$('#listBody').addEventListener('click', (e)=>{
+  const td = e.target.closest('.rowlink');
+  if(!td) return;
+  const w = td.getAttribute('data-word');
+  renderWord(w);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+// ===== Excel 列映射与导入 =====
+function mapColumns(rows){
+  const alt = {
+    word:['word','单词','英文','词汇','词'],
+    pos:['pos','词性'],
+    meaning:['meaning','中文含义','释义','中文'],
+    example:['example','例句','原文引用','ppt中原文引用（生词加粗）'],
+    topic:['topic','题材','分题材','类别','分类']
+  };
+  function pick(obj, keys){
+    for(const k of Object.keys(obj)){
+      if(keys.map(s=>s.replace(/\\s+/g,'').toLowerCase()).includes(k.replace(/\\s+/g,'').toLowerCase())) return obj[k];
+    }
+    return '';
+  }
+  const mapped = rows.map(r=>{
+    return {
+      word:norm(pick(r,alt.word)),
+      pos:norm(pick(r,alt.pos)),
+      meaning:norm(pick(r,alt.meaning)),
+      example:norm(pick(r,alt.example)),
+      topic:norm(pick(r,alt.topic))
+    };
+  }).filter(r=>r.word);
+  return mapped;
+}
+
+// 大量导入时分段合并，避免长任务
+function mergeDataChunked(newRows){
+  const map = new Map(data.map(d => [d.word, d]));
+  const total = newRows.length;
+  let i = 0;
+
+  function step(deadline){
+    const start = performance.now();
+    while(i < total && (!deadline || deadline.timeRemaining() > 0)){
+      const r = newRows[i++];
+      const prev = map.get(r.word) || {};
+      map.set(r.word, {
+        word: r.word,
+        pos: r.pos || prev.pos || '',
+        meaning: r.meaning || prev.meaning || '',
+        example: r.example || prev.example || '',
+        topic: r.topic || prev.topic || ''
+      });
+      if(performance.now() - start > 12) break;
+    }
+    if(i < total){
+      if('requestIdleCallback' in window){
+        requestIdleCallback(step);
+      }else{
+        requestAnimationFrame(step);
+      }
+    }else{
+      data = Array.from(map.values());
+      saveAll();
+      queue.order = buildOrder($('#topicFilter').value);
+      queue.idx = Math.min(queue.idx, Math.max(queue.order.length-1,0));
+      saveQueue();
+      renderWord(curWord);
+      alert('成功导入 ' + total + ' 条。');
+    }
+  }
+  if('requestIdleCallback' in window){
+    requestIdleCallback(step);
+  }else{
+    requestAnimationFrame(step);
+  }
+}
+
+// iOS 兼容：每次点击都清空值，保证 change 触发
+$('#excelInput').addEventListener('click', (e)=>{
+  e.target.value = '';
+});
+
+$('#excelInput').addEventListener('change', (e)=>{
+  const f = e.target.files && e.target.files[0];
+  if(!f) return;
+
+  // 基本大小提示（过大在 iOS 上容易失败）
+  const MB = f.size / (1024*1024);
+  if(MB > 10){
+    if(!confirm(`文件大小约 ${MB.toFixed(1)} MB，手机上可能解析失败。仍要继续吗？`)){
+      e.target.value = '';
+      return;
+    }
+  }
+
+  const reader = new FileReader();
+
+  reader.onerror = () => {
+    alert('文件读取失败：' + (reader.error ? reader.error.message : '未知错误') + '\\n建议：确认文件未加密，且大小不超过 10MB。');
+    e.target.value = '';
+  };
+
+  reader.onload = () => {
+    try{
+      const buffer = new Uint8Array(reader.result);
+
+      // 在空闲时间解析，避免阻塞 iOS 主线程
+      const parseTask = () => {
+        try{
+          const wb = XLSX.read(buffer, { type:'array' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          // 再次切到空闲时间做 JSON 化
+          const toJson = () => {
+            try{
+              const json = XLSX.utils.sheet_to_json(ws, { defval:'', dense:true });
+              const rows = mapColumns(json);
+              if(!rows.length){
+                alert('Excel 列名无法识别：至少需要 “word/单词” 和 “中文/meaning”。');
+                e.target.value='';
+                return;
+              }
+              mergeDataChunked(rows);
+              e.target.value = '';
+            }catch(err){
+              console.error(err);
+              alert('解析 Excel 行数据失败：' + (err && err.message ? err.message : '未知错误'));
+              e.target.value='';
+            }
+          };
+          if('requestIdleCallback' in window){ requestIdleCallback(toJson); } else { setTimeout(toJson, 0); }
+        }catch(err){
+          console.error(err);
+          alert('读取 Excel 工作簿失败：' + (err && err.message ? err.message : '未知错误'));
+          e.target.value='';
+        }
+      };
+
+      if('requestIdleCallback' in window){ requestIdleCallback(parseTask); } else { setTimeout(parseTask, 0); }
+    }catch(err){
+      console.error(err);
+      alert('解析 Excel 失败。' + (err && err.message ? ('\\n' + err.message) : ''));
+      e.target.value = '';
+    }
+  };
+
+  // 以 ArrayBuffer 读取
+  try{
+    reader.readAsArrayBuffer(f);
+  }catch(err){
+    alert('读取文件时发生错误：' + (err && err.message ? err.message : '未知错误'));
+    e.target.value = '';
+  }
+});
+
+// ===== 导出功能（保持不变） =====
+function exportExcel(filter){
+  const topic = $('#topicFilter').value;
+  let rows = data.filter(d => topic==='__ALL__' ? true : norm(d.topic)===topic);
+  if(filter !== 'all'){
+    rows = rows.filter(d => (decisions[d.word]?.level||'') === filter);
+  }
+  const out = rows.map(r => ({
+    'word': r.word,
+    'pos': r.pos || '',
+    'meaning': r.meaning || '',
+    'example': r.example || '',
+    'topic': r.topic || '',
+    '熟悉程度': decisions[r.word]?.level || ''
+  }));
+  const ws = XLSX.utils.json_to_sheet(out);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'export');
+  const fname = `生词判断_${filter==='all'?'全部':filter}_${topic==='__ALL__'?'全部题材':topic}.xlsx`;
+  XLSX.writeFile(wb, fname);
+}
+$('#exportAll').addEventListener('click', ()=>exportExcel('all'));
+$('#exportKnow').addEventListener('click', ()=>exportExcel('知道'));
+$('#exportUnsure').addEventListener('click', ()=>exportExcel('不确定'));
+$('#exportDont').addEventListener('click', ()=>exportExcel('不知道'));
+
+// 进度导入/导出（保持不变）
+$('#exportProgress').addEventListener('click', ()=>{
+  const blob = new Blob([JSON.stringify({ decisions, queue }, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'ntm-progress.json'; a.click();
+  URL.revokeObjectURL(url);
+});
+$('#importProgress').addEventListener('click', ()=>{
+  const text = prompt('粘贴 ntm-progress.json 的内容：');
+  if(!text) return;
+  try{
+    const obj = JSON.parse(text);
+    if(obj && obj.decisions){
+      decisions = obj.decisions;
+      queue = obj.queue || queue;
+      saveAll();
+      saveQueue();
+      alert('进度已导入。');
+      renderWord();
+    }else{
+      alert('格式不对。');
+    }
+  }catch{ alert('解析失败'); }
+});
+
+// 清理空义项（保持不变）
+$('#clearEmpty').addEventListener('click', ()=>{
+  if(!confirm('移除“中文释义为空”的词条？')) return;
+  data = data.filter(d => norm(d.meaning));
+  saveAll();
+  renderWord();
+});
+
+// 重置（保持不变）
+$('#reset').addEventListener('click', ()=>{
+  if(!confirm('清空本机进度（仅决策，不删除题库）？')) return;
+  decisions = {};
+  saveAll();
+  renderWord();
+});
+
+// ===== 首次渲染 =====
+buildTopics();
+setCounts();
+renderWord();
+renderList();
+</script>
+</body>
+</html>
